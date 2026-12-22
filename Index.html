@@ -1,1 +1,209 @@
 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Dodge Game</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0f172a;
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      touch-action: none;
+    }
+    .hud {
+      width: 360px;
+      max-width: 94vw;
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      font-size: 16px;
+      font-weight: 700;
+    }
+    canvas {
+      background: #1e293b;
+      border: 2px solid #38bdf8;
+      border-radius: 12px;
+      width: 360px;
+      max-width: 94vw;
+      height: 520px;
+      max-height: 75vh;
+      display: block;
+    }
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.82);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      text-align: center;
+      padding: 20px;
+    }
+    .overlay.hidden { display: none; }
+    button {
+      background: #38bdf8;
+      color: #0f172a;
+      border: none;
+      padding: 12px 24px;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    p { color: #cbd5e1; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <div>Score: <span id="score">0</span></div>
+    <div>Best: <span id="best">0</span></div>
+  </div>
+  <canvas id="game" width="360" height="520"></canvas>
+
+  <div id="overlay" class="overlay">
+    <h1 id="title">Dodge Game</h1>
+    <p>Mobile: Left/Right tap ya drag • PC: Arrow / A-D keys</p>
+    <button id="startBtn">Play</button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const scoreEl = document.getElementById("score");
+    const bestEl = document.getElementById("best");
+    const overlay = document.getElementById("overlay");
+    const titleEl = document.getElementById("title");
+    const startBtn = document.getElementById("startBtn");
+
+    let best = Number(localStorage.getItem("dodge_best") || 0);
+    bestEl.textContent = best;
+
+    const player = { w: 42, h: 42, x: 159, y: 455, speed: 6 };
+    let blocks = [];
+    let score = 0;
+    let frames = 0;
+    let running = false;
+    let keys = {};
+    let pointerX = null;
+
+    function resetGame() {
+      player.x = (canvas.width - player.w) / 2;
+      blocks = [];
+      score = 0;
+      frames = 0;
+      scoreEl.textContent = 0;
+      running = true;
+      overlay.classList.add("hidden");
+    }
+
+    function spawnBlock() {
+      const size = 28 + Math.random() * 28;
+      blocks.push({
+        x: Math.random() * (canvas.width - size),
+        y: -size,
+        w: size,
+        h: size,
+        vy: 3 + Math.min(6, score * 0.08) + Math.random() * 2
+      });
+    }
+
+    function collides(a, b) {
+      return (
+        a.x < b.x + b.w &&
+        a.x + a.w > b.x &&
+        a.y < b.y + b.h &&
+        a.y + a.h > b.y
+      );
+    }
+
+    function update() {
+      if (!running) return;
+      frames++;
+
+      if (keys["ArrowLeft"] || keys["a"] || keys["A"]) player.x -= player.speed;
+      if (keys["ArrowRight"] || keys["d"] || keys["D"]) player.x += player.speed;
+
+      if (pointerX !== null) {
+        const target = pointerX - player.w / 2;
+        player.x += (target - player.x) * 0.25;
+      }
+
+      player.x = Math.max(0, Math.min(canvas.width - player.w, player.x));
+
+      if (frames % Math.max(18, 42 - Math.floor(score / 10)) === 0) {
+        spawnBlock();
+      }
+
+      for (let i = blocks.length - 1; i >= 0; i--) {
+        const b = blocks[i];
+        b.y += b.vy;
+
+        if (collides(player, b)) {
+          running = false;
+          if (score > best) {
+            best = score;
+            localStorage.setItem("dodge_best", best);
+            bestEl.textContent = best;
+          }
+          titleEl.textContent = `Game Over • Score: ${score}`;
+          startBtn.textContent = "Play Again";
+          overlay.classList.remove("hidden");
+          return;
+        }
+
+        if (b.y > canvas.height) {
+          blocks.splice(i, 1);
+          score++;
+          scoreEl.textContent = score;
+        }
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Player
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillRect(player.x, player.y, player.w, player.h);
+
+      // Blocks
+      ctx.fillStyle = "#f43f5e";
+      for (const b of blocks) {
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+      }
+    }
+
+    function loop() {
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener("keydown", (e) => (keys[e.key] = true));
+    window.addEventListener("keyup", (e) => (keys[e.key] = false));
+
+    function setPointer(e) {
+      const rect = canvas.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      pointerX = ((clientX - rect.left) / rect.width) * canvas.width;
+    }
+
+    canvas.addEventListener("touchstart", setPointer, { passive: true });
+    canvas.addEventListener("touchmove", setPointer, { passive: true });
+    canvas.addEventListener("touchend", () => (pointerX = null));
+
+    startBtn.addEventListener("click", resetGame);
+    loop();
+  </script>
+</body>
+</html>
